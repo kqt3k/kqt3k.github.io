@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Roblox TD — Векторная студия танцев</title>
+  <style>
+    :root {
+      --bg-panel: rgba(18, 22, 33, 0.92);
+      --border-panel: rgba(255, 255, 255, 0.14);
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+    }
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body {
+      margin: 0; padding: 0; background: #0b0f19; color: var(--text-main);
+      font-family: 'Segoe UI', Roboto, Arial, sans-serif;
+      display: flex; flex-direction: column; height: 100vh; overflow: hidden;
+    }
+    .top-bar {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 8px 12px; background: var(--bg-panel);
+      border-bottom: 1px solid var(--border-panel); z-index: 20; gap: 8px; flex-wrap: wrap;
+    }
+    .brand { font-weight: 800; font-size: 14px; color: #fff; }
+    .brand span {
+      background: linear-gradient(90deg, #00d2ff, #a855f7);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .quick-actions { display: flex; gap: 5px; flex-wrap: wrap; }
+    button {
+      background: rgba(255, 255, 255, 0.09); color: #fff;
+      border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 8px;
+      padding: 6px 10px; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    button:active { transform: scale(0.96); }
+    button.primary { background: linear-gradient(135deg, #0284c7, #7c3aed); }
+    .workspace { position: relative; flex: 1; display: flex; overflow: hidden; }
+    .canvas-wrap {
+      flex: 1; display: flex; justify-content: center; align-items: center;
+      position: relative; background: #141923; touch-action: none;
+    }
+    svg#scene { width: 100%; height: 100%; max-width: 1100px; display: block; }
+    .draggable { cursor: grab; }
+    .draggable:active { cursor: grabbing; }
+    .controls-panel {
+      width: 300px; background: var(--bg-panel); border-left: 1px solid var(--border-panel);
+      padding: 10px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; z-index: 15;
+    }
+    .controls-panel.hidden { display: none; }
+    .card {
+      background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 10px; padding: 9px; display: flex; flex-direction: column; gap: 7px;
+    }
+    .card-title { font-size: 13px; font-weight: 700; display: flex; justify-content: space-between; }
+    .badge { font-size: 10px; padding: 2px 6px; border-radius: 6px; background: rgba(0, 210, 255, 0.18); color: #38bdf8; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-muted); }
+    select, input[type="range"] {
+      background: #0f172a; color: #fff; border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 6px; padding: 4px 6px; font-size: 12px;
+    }
+    select { width: 140px; }
+    input[type="range"] { width: 125px; accent-color: #00d2ff; }
+    .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    @keyframes spinShuriken { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    @keyframes moonPulse {
+      0%, 100% { filter: drop-shadow(0 0 6px #a855f7); transform: scale(1); }
+      50% { filter: drop-shadow(0 0 14px #d8b4fe); transform: scale(1.07); }
+    }
+    @keyframes diamondSparkle {
+      0%, 100% { opacity: 0.2; transform: scale(0.7) rotate(0deg); }
+      50% { opacity: 1; transform: scale(1.25) rotate(45deg); }
+    }
+    .shuriken-spin { animation: spinShuriken 0.7s linear infinite; }
+    .moon-glow { animation: moonPulse 2.4s ease-in-out infinite; }
+    .sparkle { animation: diamondSparkle 0.9s ease-in-out infinite; }
+    .hint-toast {
+      position: absolute; bottom: 10px; left: 10px; background: rgba(15, 23, 42, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.12); padding: 5px 9px; border-radius: 8px;
+      font-size: 11px; color: #cbd5e1; pointer-events: none;
+    }
+    @media (max-width: 780px) {
+      .workspace { flex-direction: column; }
+      .controls-panel { width: 100%; height: 42vh; border-left: none; border-top: 1px solid var(--border-panel); }
+    }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <div class="brand">🎮 <span>ROBLOX TD STUDIO</span></div>
+    <div class="quick-actions">
+      <button class="primary" onclick="syncAllDances('diamond')">💎 Всем «Алмаз»</button>
+      <button onclick="syncAllDances('drive')">🔥 Всем «Драйв»</button>
+      <button onclick="resetPositions()">🔄 Сброс</button>
+      <button onclick="togglePanel()">⚙️ Панель</button>
+    </div>
+  </div>
+  <div class="workspace">
+    <div class="canvas-wrap">
+      <svg id="scene" viewBox="0 0 1000 560" xmlns="http://w3.org">
+        <defs>
+          <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#67d5f7" /><stop offset="100%" stop-color="#c9f1fd" />
+          </linearGradient>
+          <linearGradient id="sandGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#e6d388" /><stop offset="100%" stop-color="#cbb463" />
+          </linearGradient>
+          <linearGradient id="pathGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#d8c78a" /><stop offset="100%" stop-color="#b5a366" />
+          </linearGradient>
+          <radialGradient id="diamondAura" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.55" /><stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+          </radialGradient>
+        </defs>
+        <rect width="1000" height="230" fill="url(#skyGrad)" />
+        <g fill="#ffffff" opacity="0.75">
+          <ellipse cx="160" cy="65" rx="70" ry="18" /><ellipse cx="780" cy="55" rx="85" ry="20" />
+        </g>
+        <polygon points="80,230 130,90 210,95 250,230" fill="#d9c372" stroke="#bfa756" stroke-width="2" />
+        <polygon points="520,230 560,75 630,80 665,230" fill="#d5be6c" stroke="#bfa756" stroke-width="2" />
+        <polygon points="780,230 830,115 950,120 990,230" fill="#dec877" stroke="#bfa756" stroke-width="2" />
+        <rect x="0" y="215" width="1000" height="345" fill="url(#sandGrad)" />
+        <polygon points="120,275 430,275 640,340 460,560 220,560 410,355 120,335" fill="url(#pathGrad)" stroke="#9e8c50" stroke-width="4" />
+        <g transform="translate(150, 215)">
+          <polygon points="0,65 30,25 115,25 135,65" fill="#eab308" stroke="#854d0e" stroke-width="3" />
+          <rect x="25" y="42" width="55" height="23" fill="#451a03" />
+        </g>
+        <g transform="translate(235, 225)">
+          <rect x="18" y="10" width="22" height="105" rx="10" fill="#15803d" stroke="#052e16" stroke-width="2.5" />
+          <path d="M 18 55 L 4 55 L 4 30 M 40 45 L 55 45 L 55 22" fill="none" stroke="#15803d" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+        <g transform="translate(715, 165) scale(1.25)">
+          <rect x="18" y="10" width="22" height="115" rx="10" fill="#15803d" stroke="#052e16" stroke-width="2.5" />
+          <path d="M 18 60 L 2 60 L 2 32 M 40 48 L 58 48 L 58 20" fill="none" stroke="#15803d" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" />
+        </g>
+        <g transform="translate(360, 18)">
+          <text x="55" y="16" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="14" font-weight="800">Wave: 10</text>
+          <text x="175" y="16" fill="#fde047" stroke="#000" stroke-width="3" paint-order="stroke" font-size="14" font-weight="800">🪙 1,578,832</text>
+          <rect x="0" y="24" width="290" height="24" rx="12" fill="#1e293b" stroke="#0f172a" stroke-width="3" />
+          <rect x="4" y="28" width="282" height="16" rx="8" fill="#22c55e" />
+          <text x="145" y="41" fill="#fff" font-size="13" font-weight="900" text-anchor="middle">1000</text>
+          <rect x="25" y="51" width="240" height="22" rx="10" fill="rgba(15,23,42,0.85)" stroke="#475569" stroke-width="2" />
+          <text x="145" y="66" fill="#f8fafc" font-size="12" font-weight="700" text-anchor="middle">ez win bro 😎🤩</text>
+        </g>
+        <!-- ФАРАОН -->
+        <g id="char-pharaoh" class="draggable" transform="translate(615, 340)">
+          <ellipse cx="0" cy="48" rx="34" ry="10" fill="rgba(0,0,0,0.3)" />
+          <circle id="pharaoh-aura" cx="0" cy="-35" r="70" fill="url(#diamondAura)" visibility="hidden" />
+          <g id="pharaoh-anim-root" opacity="0.72">
+            <g transform="translate(0, -138)">
+              <rect x="-46" y="0" width="92" height="18" rx="9" fill="#22c55e" stroke="#052e16" stroke-width="2.5" />
+              <text x="0" y="13" fill="#052e16" font-size="12" font-weight="900" text-anchor="middle">262500</text>
+            </g>
+            <g id="pharaoh-leg-l"><rect x="-24" y="-12" width="22" height="54" rx="3" fill="#ca8a04" stroke="#713f12" stroke-width="2" /></g>
+            <g id="pharaoh-leg-r"><rect x="2" y="-12" width="22" height="54" rx="3" fill="#eab308" stroke="#713f12" stroke-width="2" /></g>
+            <g id="pharaoh-torso">
+              <rect x="-26" y="-72" width="52" height="60" rx="4" fill="#facc15" stroke="#854d0e" stroke-width="2" />
+              <polygon points="-22,-72 22,-72 14,-44 -14,-44" fill="#1d4ed8" stroke="#eab308" stroke-width="2" />
+            </g>
+            <g id="pharaoh-arm-l"><rect x="-46" y="-72" width="18" height="54" rx="3" fill="#eab308" stroke="#713f12" stroke-width="2" /></g>
+            <g id="pharaoh-arm-r"><rect x="28" y="-72" width="18" height="54" rx="3" fill="#facc15" stroke="#713f12" stroke-width="2" /></g>
+            <g id="pharaoh-head">
+              <rect x="-18" y="-108" width="36" height="34" rx="6" fill="#fde047" stroke="#854d0e" stroke-width="2" />
+              <path d="M -22 -96 Q -24 -116 0 -116 Q 24 -116 22 -96 L 26 -74 L 16 -74 L 16 -96 L -16 -96 L -16 -74 L -26 -74 Z" fill="#f8fafc" stroke="#94a3b8" stroke-width="2" />
+              <circle cx="-7" cy="-91" r="2.5" fill="#1e293b" /><circle cx="7" cy="-91" r="2.5" fill="#1e293b" />
+            </g>
+          </g>
+        </g>
+
+        <!-- T1Tik -->
+        <g id="char-titik" class="draggable" transform="translate(335, 365)">
+          <ellipse cx="0" cy="48" rx="32" ry="9" fill="rgba(0,0,0,0.35)" />
+          <circle id="titik-aura" cx="0" cy="-35" r="68" fill="url(#diamondAura)" visibility="hidden" />
+          <g id="titik-anim-root">
+            <text x="0" y="-148" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="14" font-weight="800" text-anchor="middle">T1Tik</text>
+            <g id="titik-leg-l"><rect x="-22" y="-12" width="20" height="52" rx="3" fill="#18181b" stroke="#09090b" stroke-width="2" /></g>
+            <g id="titik-leg-r"><rect x="2" y="-12" width="20" height="52" rx="3" fill="#f8fafc" stroke="#94a3b8" stroke-width="2" /></g>
+            <g id="titik-torso">
+              <rect x="-24" y="-70" width="48" height="58" rx="4" fill="#18181b" stroke="#09090b" stroke-width="2" />
+              <circle cx="0" cy="-42" r="10" fill="#a855f7" opacity="0.85" />
+            </g>
+            <g id="titik-arm-l"><rect x="-43" y="-70" width="17" height="52" rx="3" fill="#18181b" stroke="#09090b" stroke-width="2" /></g>
+            <g id="titik-arm-r"><rect x="26" y="-70" width="17" height="52" rx="3" fill="#f8fafc" stroke="#94a3b8" stroke-width="2" /></g>
+            <g id="titik-head">
+              <path d="M -14 -105 Q -24 -124 -16 -136 Q -10 -122 -8 -105 Z" fill="#27272a" stroke="#a855f7" stroke-width="1.5" />
+              <path d="M 14 -105 Q 24 -124 16 -136 Q 10 -122 8 -105 Z" fill="#27272a" stroke="#a855f7" stroke-width="1.5" />
+              <g class="moon-glow" transform="translate(0, -124)">
+                <path d="M -4 -10 A 11 11 0 1 0 9 7 A 9 9 0 1 1 -4 -10 Z" fill="#c084fc" stroke="#f3e8ff" stroke-width="1" />
+              </g>
+              <rect x="-17" y="-105" width="34" height="33" rx="7" fill="#18181b" stroke="#3f3f46" stroke-width="2" />
+              <circle cx="-6" cy="-89" r="3" fill="#c084fc" /><circle cx="6" cy="-89" r="3" fill="#c084fc" />
+            </g>
+          </g>
+        </g>
+
+        <!-- 00ioloi00 -->
+        <g id="char-00" class="draggable" transform="translate(465, 385)">
+          <ellipse cx="0" cy="50" rx="34" ry="10" fill="rgba(0,0,0,0.35)" />
+          <circle id="p00-aura" cx="0" cy="-35" r="72" fill="url(#diamondAura)" visibility="hidden" />
+          <g id="p00-anim-root">
+            <text x="0" y="-154" fill="#fff" stroke="#000" stroke-width="3" paint-order="stroke" font-size="14" font-weight="800" text-anchor="middle">00ioloi00</text>
+            <g id="p00-wings">
+              <path d="M -22 -64 Q -78 -92 -68 -26 Q -50 -34 -38 -22 Q -28 -32 -20 -24 Z" fill="#38bdf8" stroke="#0284c7" stroke-width="2.5" />
+              <path d="M 22 -64 Q 78 -92 68 -26 Q 50 -34 38 -22 Q 28 -32 20 -24 Z" fill="#38bdf8" stroke="#0284c7" stroke-width="2.5" />
+            </g>
+            <g id="p00-leg-l">
+              <rect x="-23" y="-12" width="21" height="55" rx="3" fill="#f8fafc" stroke="#94a3b8" stroke-width="2" />
+              <path d="M -15 -11 L -9 -11 L -12 24 Z" fill="#0f172a" />
+            </g>
+            <g id="p00-leg-r">
+              <rect x="2" y="-12" width="21" height="55" rx="3" fill="#f8fafc" stroke="#94a3b8" stroke-width="2" />
+              <path d="M 10 -11 L 15 -11 L 17 16 L 12 32 L 8 16 Z" fill="#0f172a" />
+            </g>
+            <g id="p00-torso">
+              <rect x="-25" y="-72" width="50" height="60" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="2" />
+              <polygon points="-4,-71 4,-71 6,-22 0,-14 -6,-22" fill="#0284c7" />
+              <text x="0" y="-42" fill="#ef4444" font-size="7" font-weight="900" text-anchor="middle" transform="rotate(90, 0, -42)">ROBLOX</text>
+            </g>
+            <g id="p00-arm-l">
+              <rect x="-45" y="-72" width="18" height="54" rx="3" fill="#ffffff" stroke="#94a3b8" stroke-width="2" />
+              <g transform="translate(-48, -22)"><g class="shuriken-spin">
+                <polygon points="0,-22 5,-5 22,0 5,5 0,22 -5,5 -22,0 -5,-5" fill="#fff" stroke="#0f172a" stroke-width="2" />
+                <circle cx="0" cy="0" r="3.5" fill="#38bdf8" />
+              </g></g>
+            </g>
+            <g id="p00-arm-r"><rect x="27" y="-72" width="18" height="54" rx="3" fill="#ffffff" stroke="#94a3b8" stroke-width="2" /></g>
+            <g id="p00-head">
+              <g stroke="#e2e8f0" stroke-width="3.5" stroke-linecap="round" fill="none">
+                <path d="M -12 -106 Q -22 -128 -18 -146 M -17 -124 L -26 -134" />
+                <path d="M 12 -106 Q 22 -128 18 -146 M 17 -124 L 26 -134" />
+              </g>
+              <rect x="-18" y="-106" width="36" height="33" rx="8" fill="#ffedd5" stroke="#fdba74" stroke-width="1.8" />
+              <circle cx="-7" cy="-89" r="3.5" fill="#1e293b" /><circle cx="-8" cy="-90" r="1.3" fill="#fff" />
+              <circle cx="7" cy="-89" r="3.5" fill="#1e293b" /><circle cx="6" cy="-90" r="1.3" fill="#fff" />
+              <path d="M -3 -81 Q -1.5 -79 0 -81 Q 1.5 -79 3 -81" fill="none" stroke="#7c2d12" stroke-width="1.5" stroke-linecap="round" />
+              <path d="M -21 -92 C -22 -112, -8 -116, 0 -115 C 8 -116, 22 -112, 21 -92 C 16 -98, 10 -94, 6 -90 C 2 -96, -2 -96, -6 -90 C -10 -94, -16 -98, -21 -92 Z" fill="#ea580c" />
+              <path d="M -16 -105 C -8 -115, 8 -115, 16 -105 C 8 -109, 0 -104, 0 -108 C 0 -104, -8 -109, -16 -105 Z" fill="#1c1917" />
+            </g>
+          </g>
+        </g>
+
+        <!-- КОТИК -->
+        <g id="char-cat" class="draggable" transform="translate(499, 311)">
+          <g id="cat-anim-root">
+            <ellipse cx="0" cy="4" rx="11" ry="15" fill="#d6b48c" stroke="#78553a" stroke-width="2" />
+            <ellipse cx="0" cy="6" rx="6" ry="9" fill="#f5ebe0" />
+            <polygon points="-9,-7 -11,-18 -2,-11" fill="#b08968" stroke="#78553a" stroke-width="1.8" />
+            <polygon points="9,-7 11,-18 2,-11" fill="#b08968" stroke="#78553a" stroke-width="1.8" />
+            <circle cx="-4.5" cy="-4" r="3.4" fill="#fff" stroke="#432818" stroke-width="1.2" /><circle cx="-4.5" cy="-4" r="2" fill="#1c1917" />
+            <circle cx="4.5" cy="-4" r="3.4" fill="#fff" stroke="#432818" stroke-width="1.2" /><circle cx="4.5" cy="-4" r="2" fill="#1c1917" />
+            <polygon points="-2,0 2,0 0,2.5" fill="#f472b6" />
+            <g id="cat-emotion" transform="translate(0, -24)"></g>
+          </g>
+        </g>
+        <g id="sparkles-layer" pointer-events="none"></g>
+      </svg>
+      <div class="hint-toast">💡 Двигай любого персонажа или котика пальцем/мышкой</div>
+    </div>
+    <div class="controls-panel" id="controlsPanel">
+      <div class="card">
+        <div class="card-title"><span>👼 00ioloi00</span><span class="badge">Крылья</span></div>
+        <div class="row"><span>Танец:</span>
+          <select id="dance-p00" onchange="setDance('p00', this.value)">
+            <option value="drive" selected>🔥 Драйв</option><option value="diamond">💎 Алмаз</option>
+            <option value="floss">🕺 Флосс</option><option value="break">🌀 Брейк</option>
+            <option value="flip">🤸 Сальто</option><option value="moonwalk">🌙 Лунная походка</option>
+          </select>
+        </div>
+        <div class="row"><span>Скорость:</span><input type="range" min="0.4" max="2.5" step="0.1" value="1.2" oninput="setSpeed('p00', this.value)" /></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>🌙 T1Tik</span><span class="badge">Полумесяц</span></div>
+        <div class="row"><span>Танец:</span>
+          <select id="dance-titik" onchange="setDance('titik', this.value)">
+            <option value="diamond" selected>💎 Алмаз</option><option value="drive">🔥 Драйв</option>
+            <option value="floss">🕺 Флосс</option><option value="break">🌀 Брейк</option>
+            <option value="flip">🤸 Сальто</option><option value="moonwalk">🌙 Лунная походка</option>
+          </select>
+        </div>
+        <div class="row"><span>Скорость:</span><input type="range" min="0.4" max="2.5" step="0.1" value="1.1" oninput="setSpeed('titik', this.value)" /></div>
+        <div class="row"><span>Размер:</span><input type="range" min="0.6" max="1.5" step="0.05" value="1" oninput="setScale('titik', this.value)" /></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>👑 Фараон</span><span class="badge">262500 HP</span></div>
+        <div class="row"><span>Действие:</span>
+          <select id="dance-pharaoh" onchange="setDance('pharaoh', this.value)">
+            <option value="walk" selected>🚶 Идет по пути</option><option value="drive">🔥 Драйв</option>
+            <option value="diamond">💎 Алмаз</option><option value="floss">🕺 Флосс</option>
+            <option value="break">🌀 Брейк</option><option value="flip">🤸 Сальто</option>
+          </select>
+        </div>
+        <div class="row"><span>Прозрачность:</span><input type="range" min="0.2" max="1" step="0.05" value="0.72" oninput="setPharaohOpacity(this.value)" /></div>
+        <div class="row"><span>Скорость:</span><input type="range" min="0.3" max="2.5" step="0.1" value="1" oninput="setSpeed('pharaoh', this.value)" /></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>🐱 Котик</span><span class="badge" id="cat-status-badge">На плече</span></div>
+        <div class="btn-grid">
+          <button id="btn-cat-jump" onclick="toggleCatJump()">⬇️ На пол</button>
+          <button onclick="setCatMood('dance')">💃 Танец</button>
+          <button onclick="setCatMood('surprise')">😲 Удивление</button>
+          <button onclick="setCatMood('happy')">😻 Радость</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      p00: { x: 465, y: 385, scale: 1, dance: 'drive', speed: 1.2 },
+      titik: { x: 335, y: 365, scale: 1, dance: 'diamond', speed: 1.1 },
+      pharaoh: { x: 615, y: 340, scale: 1, dance: 'walk', speed: 1.0, walkDir: -1 },
+      cat: { x: 499, y: 311, onShoulder: true, mood: 'dance' }
+    };
+    const initPos = { p00: { x: 465, y: 385 }, titik: { x: 335, y: 365 }, pharaoh: { x: 615, y: 340 }, cat: { x: 499, y: 311 } };
+
+    function togglePanel() { document.getElementById('controlsPanel').classList.toggle('hidden'); }
+    function setDance(id, d) {
+      state[id].dance = d;
+      const aura = document.getElementById(id + '-aura');
+      if (aura) aura.setAttribute('visibility', d === 'diamond' ? 'visible' : 'hidden');
+    }
+    function syncAllDances(d) {
+      ['p00', 'titik', 'pharaoh'].forEach(id => { setDance(id, d); document.getElementById('dance-' + id).value = d; });
+    }
+    function setSpeed(id, v) { state[id].speed = parseFloat(v); }
+    function setScale(id, v) { state[id].scale = parseFloat(v); updateTransform(id); }
+    function setPharaohOpacity(v) { document.getElementById('pharaoh-anim-root').setAttribute('opacity', v); }
+    function updateTransform(id) {
+      const map = { p00: 'char-00', titik: 'char-titik', pharaoh: 'char-pharaoh', cat: 'char-cat' };
+      document.getElementById(map[id]).setAttribute('transform', `translate(${state[id].x}, ${state[id].y}) scale(${state[id].scale || 1})`);
+    }
+    function resetPositions() {
+      Object.keys(initPos).forEach(id => { state[id].x = initPos[id].x; state[id].y = initPos[id].y; state[id].scale = 1; updateTransform(id); });
+      state.cat.onShoulder = true; updateCatBadge();
+    }
+    function toggleCatJump() {
+      state.cat.onShoulder = !state.cat.onShoulder;
+      if (!state.cat.onShoulder) { state.cat.x = state.p00.x + 56; state.cat.y = state.p00.y + 38; updateTransform('cat'); }
+      updateCatBadge();
+    }
+    function updateCatBadge() {
+      document.getElementById('cat-status-badge').textContent = state.cat.onShoulder ? 'На плече' : 'На земле';
+      document.getElementById('btn-cat-jump').textContent = state.cat.onShoulder ? '⬇️ На пол' : '⬆️ На плечо';
+    }
+    function setCatMood(m) {
+      state.cat.mood = m;
+      const emo = m === 'surprise' ? '❗😲' : (m === 'happy' ? '💖✨' : '🎵');
+      document.getElementById('cat-emotion').innerHTML = `<text x="0" y="0" fill="#fde047" stroke="#000" stroke-width="2" paint-order="stroke" font-size="16" font-weight="900" text-anchor="middle">${emo}</text>`;
+    }
+
+    const svg = document.getElementById('scene');
+    let activeDrag = null, offset = { x: 0, y: 0 };
+    const dragMap = { 'char-00': 'p00', 'char-titik': 'titik', 'char-pharaoh': 'pharaoh', 'char-cat': 'cat' };
+    function getPt(e) { const p = svg.createSVGPoint(); p.x = e.clientX; p.y = e.clientY; return p.matrixTransform(svg.getScreenCTM().inverse()); }
+
+    Object.keys(dragMap).forEach(domId => {
+      const el = document.getElementById(domId);
+      el.addEventListener('pointerdown', e => {
+        e.stopPropagation(); const k = dragMap[domId];
+        if (k === 'cat' && state.cat.onShoulder) { state.cat.onShoulder = false; updateCatBadge(); }
+        activeDrag = k; const pt = getPt(e); offset.x = pt.x - state[k].x; offset.y = pt.y - state[k].y; el.setPointerCapture(e.pointerId);
+      });
+      el.addEventListener('pointermove', e => {
+        if (!activeDrag || dragMap[domId] !== activeDrag) return;
+        const pt = getPt(e);
+        state[activeDrag].x = Math.max(40, Math.min(960, pt.x - offset.x));
+        state[activeDrag].y = Math.max(120, Math.min(520, pt.y - offset.y));
+        updateTransform(activeDrag);
+      });
+      el.addEventListener('pointerup', e => { if (activeDrag) { el.releasePointerCapture(e.pointerId); activeDrag = null; } });
+    });
+
+    function animateChar(p, dance, t) {
+      const root = document.getElementById(p + '-anim-root'), torso = document.getElementById(p + '-torso'),
+            head = document.getElementById(p + '-head'), armL = document.getElementById(p + '-arm-l'),
+            armR = document.getElementById(p + '-arm-r'), legL = document.getElementById(p + '-leg-l'),
+            legR = document.getElementById(p + '-leg-r'), wings = document.getElementById(p + '-wings');
+      const s1 = Math.sin(t * 7), c1 = Math.cos(t * 7), s2 = Math.sin(t * 14);
+      [root, torso, head, armL, armR, legL, legR].forEach(el => el && el.setAttribute('transform', ''));
+      if (wings) wings.setAttribute('transform', `scale(${1 + s1 * 0.06}, 1)`);
+
+      if (dance === 'drive') {
+        root.setAttribute('transform', `translate(${c1 * 8}, ${-Math.abs(s1) * 14}) rotate(${s1 * 5})`);
+        if (head) head.setAttribute('transform', `rotate(${-s1 * 10}, 0, -85)`);
+        if (armL) armL.setAttribute('transform', `rotate(${-25 + s2 * 25}, -26, -70)`);
+        if (armR) armR.setAttribute('transform', `rotate(${35 - s2 * 30}, 26, -70)`);
+        if (legL) legL.setAttribute('transform', `rotate(${s1 * 16}, -12, -10)`);
+        if (legR) legR.setAttribute('transform', `rotate(${-s1 * 16}, 12, -10)`);
+      } else if (dance === 'diamond') {
+        root.setAttribute('transform', `translate(0, ${-Math.abs(s2) * 16}) scale(${1 + Math.abs(s1) * 0.05})`);
+        if (torso) torso.setAttribute('transform', `rotate(${s1 * 8}, 0, -40)`);
+        if (armL) armL.setAttribute('transform', `rotate(${-45 + c1 * 35}, -26, -70)`);
+        if (armR) armR.setAttribute('transform', `rotate(${45 - c1 * 35}, 26, -70)`);
+      } else if (dance === 'floss') {
+        const hip = s1 * 14;
+        if (torso) torso.setAttribute('transform', `translate(${hip}, 0)`);
+        if (armL) armL.setAttribute('transform', `translate(${hip}, 0) rotate(${s1 * 42}, -26, -65)`);
+        if (armR) armR.setAttribute('transform', `translate(${hip}, 0) rotate(${s1 * 42}, 26, -65)`);
+      } else if (dance === 'break') {
+        root.setAttribute('transform', `translate(0, -35) rotate(${(t * 280) % 360}, 0, -45)`);
+      } else if (dance === 'flip') {
+        const cyc = (t * 1.4) % 1;
+        root.setAttribute('transform', `translate(0, ${-Math.sin(cyc * Math.PI) * 110}) rotate(${cyc * 360}, 0, -50)`);
+      } else if (dance === 'moonwalk' || dance === 'walk') {
+        const dir = dance === 'moonwalk' ? -1 : 1;
+        root.setAttribute('transform', `translate(0, ${-Math.abs(s1) * 5})`);
+        if (legL) legL.setAttribute('transform', `rotate(${s1 * 24 * dir}, -12, -10)`);
+        if (legR) legR.setAttribute('transform', `rotate(${-s1 * 24 * dir}, 12, -10)`);
+      }
+    }
+
+    const spLayer = document.getElementById('sparkles-layer');
+    let lastSp = 0, start = performance.now();
+    function spawnSparkle(cx, cy) {
+      const sp = document.createElementNS('http://w3.org', 'polygon');
+      sp.setAttribute('points', '0,-8 2,-2 8,0 2,2 0,8 -2,2 -8,0 -2,-2');
+      sp.setAttribute('fill', Math.random() > 0.4 ? '#38bdf8' : '#e0f2fe');
+      sp.setAttribute('transform', `translate(${cx + (Math.random() - 0.5) * 110}, ${cy - 40 + (Math.random() - 0.5) * 110})`);
+      sp.classList.add('sparkle'); spLayer.appendChild(sp); setTimeout(() => sp.remove(), 850);
+    }
+
+    function loop(now) {
+      const el = (now - start) / 1000;
+      animateChar('p00', state.p00.dance, el * state.p00.speed);
+      animateChar('titik', state.titik.dance, el * state.titik.speed);
+      animateChar('pharaoh', state.pharaoh.dance, el * state.pharaoh.speed);
+      if (state.pharaoh.dance === 'walk' && activeDrag !== 'pharaoh') {
+        state.pharaoh.x += state.pharaoh.walkDir * 0.9 * state.pharaoh.speed;
+        if (state.pharaoh.x < 480) state.pharaoh.walkDir = 1;
+        if (state.pharaoh.x > 730) state.pharaoh.walkDir = -1;
+        updateTransform('pharaoh');
+      }
+      const catRoot = document.getElementById('cat-anim-root');
+      if (state.cat.onShoulder) {
+        state.cat.x = state.p00.x + 34; state.cat.y = state.p00.y - 74 + Math.sin(el * 7 * state.p00.speed) * 4;
+        updateTransform('cat');
+      }
+      const cs = Math.sin(el * 10);
+      catRoot.setAttribute('transform', `translate(${state.cat.mood === 'dance' ? cs * 4 : 0}, ${-Math.abs(cs) * 8}) rotate(${cs * 8})`);
+      if (now - lastSp > 160) {
+        lastSp = now;
+        if (state.p00.dance === 'diamond') spawnSparkle(state.p00.x, state.p00.y);
+        if (state.titik.dance === 'diamond') spawnSparkle(state.titik.x, state.titik.y);
+        if (state.pharaoh.dance === 'diamond') spawnSparkle(state.pharaoh.x, state.pharaoh.y);
+      }
+      requestAnimationFrame(loop);
+    }
+    setCatMood('dance');
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
