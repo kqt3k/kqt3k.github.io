@@ -1,0 +1,191 @@
+================================================================================
+VIBE CUSTOM APP RUNTIME — ОФИЦИАЛЬНАЯ ДОКУМЕНТАЦИЯ API (v1.0)
+Target Hardware: Legacy Android 5.1 / 6.0 (ARMv7, 1 GB RAM, WebView Engine)
+URL: https://kqt3k.github.io/htnlcustomapp.txt
+================================================================================
+
+[ИНСТРУКЦИЯ ДЛЯ ИИ-ГЕНЕРАТОРА]
+Ты создаешь автономное мобильное приложение для кастомной прошивки VibeROM.
+Твоя задача — сгенерировать ОДИН самодостаточный HTML-файл (включающий CSS и JS),
+который запускается внутри системного WebView с подключенным нативным мостом
+`window.VibeNative`.
+
+ЖЁСТКИЕ ПРАВИЛА ГЕНЕРАЦИИ КОДА:
+1. ВСЁ В ОДНОМ ФАЙЛЕ: Никаких внешних ссылок на CDN, шрифты, библиотеки или скрипты.
+2. ОПТИМИЗАЦИЯ ПОД 1 ГБ ОЗУ: Запрещено использовать React, Vue, Angular, jQuery,
+   тяжелые анимации, тени (box-shadow) и размытие (backdrop-filter). Используй
+   только чистый Vanilla JS и минималистичный CSS (темная тема по умолчанию для
+   экономии батареи).
+3. БЕЗ БРАУЗЕРНЫХ ОГРАНИЧЕНИЙ: Не используй стандартный `fetch()` или `XMLHttpRequest`
+   для сторонних сайтов (они заблокируются по CORS). Все сетевые запросы делай
+   строго через нативный мост `VibeNative.httpFetch()`.
+4. РАБОТА С ФАЙЛАМИ И ГАЛЕРЕЕЙ: Вместо `<input type="file">` используй вызов
+   `VibeNative.pickMedia()` и обрабатывай результат в глобальной функции
+   `window.onMediaPicked(path, base64)`.
+5. ГОТОВЫЙ РЕЗУЛЬТАТ: Выдавай код целиком, без сокращений и комментариев вида
+   "// остальной код здесь", чтобы пользователь мог сразу скопировать его и
+   вставить в "Настройки -> CustomApp".
+
+================================================================================
+СПРАВОЧНИК НАТИВНЫХ КОМАНД (`window.VibeNative`)
+================================================================================
+
+Все методы доступны глобально через объект `window.VibeNative`. Перед вызовом
+рекомендуется проверять наличие объекта: `if (window.VibeNative) { ... }`.
+
+--------------------------------------------------------------------------------
+1. СЕТЬ И ОБХОД CORS
+--------------------------------------------------------------------------------
+
+VibeNative.httpFetch(url, method, headersJson, body)
+- Описание: Выполняет прямой HTTP/HTTPS запрос на уровне ОС Android в обход CORS.
+- Параметры:
+  * url (string): Полный адрес запроса (например, "https://example.com/api").
+  * method (string): "GET", "POST", "PUT", "DELETE".
+  * headersJson (string): JSON-строка с заголовками или "" (например,
+    '{"User-Agent":"Mozilla/5.0","Cookie":"session=123"}').
+  * body (string): Тело запроса для POST/PUT или "".
+- Возвращает (string): Текст ответа сервера (HTML или JSON) либо JSON с ошибкой
+  '{"error":"описание"}'.
+- Примечание: Метод синхронный в Java-мосте, для плавности интерфейса оборачивай
+  вызов в `setTimeout(() => { ... }, 10)` с индикатором загрузки.
+
+--------------------------------------------------------------------------------
+2. ФАЙЛОВАЯ СИСТЕМА И ROOT-ДОСТУП
+--------------------------------------------------------------------------------
+
+VibeNative.readFile(path)
+- Описание: Читает любой файл (текстовый или бинарный, включая .png, .db, конфиги)
+  и возвращает его содержимое в виде строки (ISO-8859-1 / UTF-8).
+- Параметры:
+  * path (string): Абсолютный путь (например, "/sdcard/Download/data.txt").
+- Возвращает (string): Содержимое файла или строку "ERR: ...".
+
+VibeNative.writeFile(path, content)
+- Описание: Создает или перезаписывает текстовый файл.
+- Параметры:
+  * path (string): Путь сохранения.
+  * content (string): Строка для записи.
+- Возвращает (boolean): true при успехе, false при ошибке.
+
+VibeNative.listDir(path)
+- Описание: Возвращает список файлов и папок в указанной директории.
+- Параметры:
+  * path (string): Путь к папке (например, "/sdcard/" или "/system/").
+- Возвращает (string): JSON-массив строк. Папки оканчиваются на "/", например:
+  '["DCIM/","Download/","notes.txt"]'. Для парсинга используй `JSON.parse()`.
+
+VibeNative.execRoot(cmd)
+- Описание: Выполняет shell-команду от имени суперпользователя (su).
+- Параметры:
+  * cmd (string): Команда Linux/Android (например, "ls -la /data/data").
+- Возвращает (string): Вывод консоли (stdout) или "ROOT_ERR: ...".
+
+--------------------------------------------------------------------------------
+3. ГАЛЕРЕЯ, КАМЕРА И МЕДИА
+--------------------------------------------------------------------------------
+
+VibeNative.pickMedia(mimeType)
+- Описание: Открывает системный выбор файла/фото/видео из галереи.
+- Параметры:
+  * mimeType (string): MIME-тип ("image/*", "video/*", "audio/*", "*/*").
+- Возвращает: Ничего (асинхронно). После выбора файла система автоматически
+  вызовет глобальную JS-функцию в твоем коде:
+  `window.onMediaPicked = function(filePath, base64Data) { ... }`
+
+VibeNative.openCamera(savePath)
+- Описание: Запускает камеру, сохраняет снимок по указанному пути и вызывает
+  глобальный колбэк `window.onCameraResult = function(savedPath) { ... }`.
+
+VibeNative.toggleFlashlight(state)
+- Описание: Управляет вспышкой камеры (фонариком).
+- Параметры:
+  * state (boolean): true — включить, false — выключить.
+
+--------------------------------------------------------------------------------
+4. СИСТЕМА, INTENT-Ы И DRAG-AND-DROP
+--------------------------------------------------------------------------------
+
+VibeNative.sendIntent(intentUri)
+- Описание: Запускает любое системное окно, приложение или действие по Intent URI.
+- Параметры:
+  * intentUri (string): Строка формата Android Intent URI (например,
+    "intent:#Intent;action=android.settings.WIFI_SETTINGS;end").
+- Возвращает (boolean): true, если активность запущена.
+
+VibeNative.startSystemDrag(label, textData)
+- Описание: Инициирует нативный системный Drag-and-Drop (перетаскивание текста
+  или Intent-ссылки за пределы окна WebView в другие окна/лаунчер).
+- Параметры:
+  * label (string): Метка данных.
+  * textData (string): Передаваемый текст или URI.
+
+VibeNative.createShortcut(title, iconBase64, htmlCode)
+- Описание: Создает новый ярлык HTML-приложения прямо на рабочем столе Android.
+- Параметры:
+  * title (string): Название иконки на рабочем столе.
+  * iconBase64 (string): PNG-картинка в Base64 (без префикса data:image/png;base64,)
+    или "" для стандартной иконки.
+  * htmlCode (string): Полный HTML-код нового приложения.
+
+VibeNative.vibrate(ms)
+- Описание: Виброотклик устройства на `ms` миллисекунд (число).
+
+VibeNative.toast(msg)
+- Описание: Показывает системное всплывающее уведомление поверх экрана.
+
+VibeNative.getBatteryLevel()
+- Описание: Возвращает текущий заряд батареи в процентах (целое число 0–100).
+
+VibeNative.getDeviceInfo()
+- Описание: Возвращает JSON-строку с данными системы:
+  '{"model":"5025D","android":"5.1","freeRamMb":310}'.
+
+================================================================================
+ШАБЛОН МИНИМАЛЬНОГО ПРИЛОЖЕНИЯ (ПРИМЕР ДЛЯ НЕЙРОСЕТИ)
+================================================================================
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>VibeApp Template</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: sans-serif; }
+  body { background: #111; color: #eee; padding: 12px; }
+  button { background: #2563eb; color: #fff; border: none; padding: 10px 14px; border-radius: 6px; font-size: 14px; width: 100%; margin-top: 8px; }
+  button:active { background: #1d4ed8; }
+  .card { background: #1e1e1e; padding: 12px; border-radius: 8px; margin-bottom: 10px; }
+  pre { background: #000; padding: 8px; overflow-x: auto; font-size: 12px; color: #4ade80; margin-top: 8px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h3>VibeNative App</h3>
+    <p id="status">Заряд: --%</p>
+    <button onclick="scanSdcard()">Показать файлы /sdcard</button>
+    <button onclick="VibeNative.pickMedia('image/*')">Выбрать фото из галереи</button>
+    <pre id="out">Готов к работе...</pre>
+  </div>
+
+<script>
+  if (window.VibeNative) {
+    document.getElementById('status').innerText = 'Заряд: ' + VibeNative.getBatteryLevel() + '%';
+  }
+
+  function scanSdcard() {
+    if (!window.VibeNative) return;
+    const list = JSON.parse(VibeNative.listDir('/sdcard'));
+    document.getElementById('out').innerText = list.join('\n');
+    VibeNative.vibrate(40);
+  }
+
+  window.onMediaPicked = function(path, base64) {
+    VibeNative.toast('Выбран файл: ' + path);
+    document.getElementById('out').innerText = 'Путь: ' + path + '\nРазмер Base64: ' + base64.length;
+  };
+</script>
+</body>
+</html>
+================================================================================
