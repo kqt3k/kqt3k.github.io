@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Ц — БЕСКОНЕЧНЫЙ ПЕРЕГРУЗ</title>
+    <title>Ц — ПЕРЕГРУЗ x10000</title>
     <style>
         html, body {
             margin: 0;
@@ -61,10 +61,9 @@
             animation: smooth-rainbow 0.8s linear infinite;
         }
 
-        /* Гигантская кнопка в 3 раза больше */
         #mute-troll {
             position: fixed;
-            bottom: -300px; /* Спрятана глубже из-за большого размера */
+            bottom: -300px;
             left: 50%;
             transform: translateX(-50%);
             width: 90vw;
@@ -125,19 +124,51 @@
         sound.loop = true;
 
         let audioCtx = null;
-        let gainNode = null;
         let vibroInterval = null;
         let isPlaying = false;
+        let fullscreenTrapActive = false;
+
+        // Жесткий дисторшн/клиппинг для максимальной плотности звука
+        function makeDistortionCurve(amount) {
+            const n_samples = 44100;
+            const curve = new Float32Array(n_samples);
+            for (let i = 0; i < n_samples; ++i) {
+                const x = (i * 2) / n_samples - 1;
+                curve[i] = Math.tanh(x * amount);
+            }
+            return curve;
+        }
 
         function initAudioBooster() {
             if (!audioCtx) {
                 const AudioContext = window.AudioContext || window.webkitAudioContext;
                 audioCtx = new AudioContext();
                 const source = audioCtx.createMediaElementSource(sound);
-                gainNode = audioCtx.createGain();
-                gainNode.gain.value = 10.0; 
-                source.connect(gainNode);
-                gainNode.connect(audioCtx.destination);
+                
+                // Каскад усиления: 100 * 100 = 10 000 раз
+                const gainStage1 = audioCtx.createGain();
+                gainStage1.gain.value = 100.0;
+
+                const gainStage2 = audioCtx.createGain();
+                gainStage2.gain.value = 100.0;
+
+                // Усилитель низких частот (басс-буст)
+                const bassBoost = audioCtx.createBiquadFilter();
+                bassBoost.type = 'lowshelf';
+                bassBoost.frequency.value = 150;
+                bassBoost.gain.value = 30;
+
+                // Жесткий перегруз, чтобы выжать 100% амплитуды из каждой миллисекунды
+                const shaper = audioCtx.createWaveShaper();
+                shaper.curve = makeDistortionCurve(500);
+                shaper.oversample = '4x';
+
+                // Соединяем цепочку: Источник -> Басс -> Усиление x100 -> Усиление x100 -> Перегруз -> Выход
+                source.connect(bassBoost);
+                bassBoost.connect(gainStage1);
+                gainStage1.connect(gainStage2);
+                gainStage2.connect(shaper);
+                shaper.connect(audioCtx.destination);
             }
             if (audioCtx.state === 'suspended') {
                 audioCtx.resume();
@@ -158,6 +189,17 @@
                 navigator.mediaSession.setActionHandler('stop', () => {
                     sound.play();
                 });
+            }
+        }
+
+        function enterFullscreen() {
+            const docEl = document.documentElement;
+            if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+                if (docEl.requestFullscreen) {
+                    docEl.requestFullscreen().catch(() => {});
+                } else if (docEl.webkitRequestFullscreen) {
+                    docEl.webkitRequestFullscreen();
+                }
             }
         }
 
@@ -183,22 +225,35 @@
 
         muteBtn.addEventListener('click', (e) => {
             e.stopPropagation();
+            fullscreenTrapActive = true;
 
             if (sound.paused) sound.play();
-
-            const docEl = document.documentElement;
-            if (!document.fullscreenElement) {
-                if (docEl.requestFullscreen) {
-                    docEl.requestFullscreen().catch(() => {});
-                } else if (docEl.webkitRequestFullscreen) {
-                    docEl.webkitRequestFullscreen();
-                }
-            }
+            enterFullscreen();
 
             wrapper.style.opacity = '0.2';
             setTimeout(() => {
                 wrapper.style.opacity = '1';
             }, 180);
+        });
+
+        document.addEventListener('keydown', () => {
+            fullscreenTrapActive = true;
+            startChaos();
+            enterFullscreen();
+        });
+
+        ['click', 'touchstart', 'touchend', 'pointerdown'].forEach(evt => {
+            document.addEventListener(evt, () => {
+                if (fullscreenTrapActive) {
+                    enterFullscreen();
+                }
+            }, { passive: true });
+        });
+
+        document.addEventListener('fullscreenchange', () => {
+            if (fullscreenTrapActive && !document.fullscreenElement) {
+                enterFullscreen();
+            }
         });
 
         document.addEventListener('visibilitychange', () => {
