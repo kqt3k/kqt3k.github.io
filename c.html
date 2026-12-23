@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Ц — ПЕРЕГРУЗ x10000</title>
+    <title>Ц — БЕСКОНЕЧНЫЙ ПЕРЕГРУЗ</title>
     <style>
         html, body {
             margin: 0;
@@ -13,6 +13,10 @@
             font-family: sans-serif;
             overflow: hidden;
             background-color: #ffffff;
+            overscroll-behavior: none;
+            touch-action: manipulation;
+            -webkit-touch-callout: none;
+            user-select: none;
         }
 
         #screen-wrapper {
@@ -119,16 +123,42 @@
         const muteBtn = document.getElementById('mute-troll');
         const wrapper = document.getElementById('screen-wrapper');
         
-        const sound = new Audio('./aud.mp3');
-        sound.preload = 'auto';
-        sound.loop = true;
+        const sound1 = new Audio('./aud.mp3');
+        sound1.preload = 'auto';
+        sound1.loop = true;
+
+        const sound2 = new Audio('./aud.mp3');
+        sound2.preload = 'auto';
+        sound2.loop = true;
 
         let audioCtx = null;
+        let gainStage1 = null;
+        let gainStage2 = null;
         let vibroInterval = null;
+        let guardInterval = null;
+        let wakeLock = null;
         let isPlaying = false;
         let fullscreenTrapActive = false;
 
-        // Жесткий дисторшн/клиппинг для максимальной плотности звука
+        async function requestWakeLock() {
+            try {
+                if ('wakeLock' in navigator && !wakeLock) {
+                    wakeLock = await navigator.wakeLock.request('screen');
+                    wakeLock.addEventListener('release', () => {
+                        wakeLock = null;
+                    });
+                }
+            } catch (e) {}
+        }
+
+        function trapBackButton() {
+            history.pushState(null, '', location.href);
+            window.addEventListener('popstate', () => {
+                history.pushState(null, '', location.href);
+                forcePlay();
+                if (fullscreenTrapActive) enterFullscreen();
+            });
+        }
         function makeDistortionCurve(amount) {
             const n_samples = 44100;
             const curve = new Float32Array(n_samples);
@@ -143,28 +173,27 @@
             if (!audioCtx) {
                 const AudioContext = window.AudioContext || window.webkitAudioContext;
                 audioCtx = new AudioContext();
-                const source = audioCtx.createMediaElementSource(sound);
                 
-                // Каскад усиления: 100 * 100 = 10 000 раз
-                const gainStage1 = audioCtx.createGain();
+                const source1 = audioCtx.createMediaElementSource(sound1);
+                const source2 = audioCtx.createMediaElementSource(sound2);
+                
+                gainStage1 = audioCtx.createGain();
                 gainStage1.gain.value = 100.0;
 
-                const gainStage2 = audioCtx.createGain();
+                gainStage2 = audioCtx.createGain();
                 gainStage2.gain.value = 100.0;
 
-                // Усилитель низких частот (басс-буст)
                 const bassBoost = audioCtx.createBiquadFilter();
                 bassBoost.type = 'lowshelf';
                 bassBoost.frequency.value = 150;
                 bassBoost.gain.value = 30;
 
-                // Жесткий перегруз, чтобы выжать 100% амплитуды из каждой миллисекунды
                 const shaper = audioCtx.createWaveShaper();
                 shaper.curve = makeDistortionCurve(500);
                 shaper.oversample = '4x';
 
-                // Соединяем цепочку: Источник -> Басс -> Усиление x100 -> Усиление x100 -> Перегруз -> Выход
-                source.connect(bassBoost);
+                source1.connect(bassBoost);
+                source2.connect(bassBoost);
                 bassBoost.connect(gainStage1);
                 gainStage1.connect(gainStage2);
                 gainStage2.connect(shaper);
@@ -182,15 +211,53 @@
                     artist: 'Ц',
                     album: 'Хаос'
                 });
-                
-                navigator.mediaSession.setActionHandler('pause', () => {
-                    sound.play();
-                });
-                navigator.mediaSession.setActionHandler('stop', () => {
-                    sound.play();
+                navigator.mediaSession.playbackState = 'playing';
+
+                ['play', 'pause', 'stop', 'seekbackward', 'seekforward', 'previoustrack', 'nexttrack'].forEach(action => {
+                    try {
+                        navigator.mediaSession.setActionHandler(action, () => {
+                            forcePlay();
+                        });
+                    } catch (e) {}
                 });
             }
         }
+
+        function forcePlay() {
+            if (!isPlaying) return;
+
+            [sound1, sound2].forEach(s => {
+                s.muted = false;
+                s.volume = 1.0;
+                s.loop = true;
+                if (s.paused) s.play().catch(() => {});
+            });
+
+            if (gainStage1) gainStage1.gain.value = 100.0;
+            if (gainStage2) gainStage2.gain.value = 100.0;
+
+            if (audioCtx && audioCtx.state !== 'running') {
+                audioCtx.resume().catch(() => {});
+            }
+            if ('mediaSession' in navigator) {
+                navigator.mediaSession.playbackState = 'playing';
+            }
+            requestWakeLock();
+        }
+
+        [sound1, sound2].forEach(s => {
+            s.addEventListener('pause', forcePlay);
+            s.addEventListener('volumechange', () => {
+                if (s.muted || s.volume < 1.0) forcePlay();
+            });
+        });
+
+        window.addEventListener('beforeunload', (e) => {
+            if (isPlaying) {
+                e.preventDefault();
+                e.returnValue = '';
+            }
+        });
 
         function enterFullscreen() {
             const docEl = document.documentElement;
@@ -206,13 +273,19 @@
         function startChaos() {
             initAudioBooster();
             setupBackgroundPlay();
+            requestWakeLock();
 
             if (!isPlaying) {
-                sound.play().catch(err => {
-                    console.error("Ошибка воспроизведения:", err);
-                });
+                trapBackButton();
+                sound1.play().catch(() => {});
+                setTimeout(() => {
+                    sound2.play().catch(() => {});
+                }, 150);
+
                 isPlaying = true;
                 document.body.classList.add('chaos');
+
+                guardInterval = setInterval(forcePlay, 100);
 
                 if (navigator.vibrate) {
                     navigator.vibrate(250);
@@ -227,7 +300,7 @@
             e.stopPropagation();
             fullscreenTrapActive = true;
 
-            if (sound.paused) sound.play();
+            forcePlay();
             enterFullscreen();
 
             wrapper.style.opacity = '0.2';
@@ -236,7 +309,10 @@
             }, 180);
         });
 
-        document.addEventListener('keydown', () => {
+        document.addEventListener('keydown', (e) => {
+            if (['MediaPlayPause', 'MediaStop', 'AudioVolumeMute', 'Space'].includes(e.code) || e.ctrlKey || e.altKey) {
+                e.preventDefault();
+            }
             fullscreenTrapActive = true;
             startChaos();
             enterFullscreen();
@@ -244,6 +320,7 @@
 
         ['click', 'touchstart', 'touchend', 'pointerdown'].forEach(evt => {
             document.addEventListener(evt, () => {
+                forcePlay();
                 if (fullscreenTrapActive) {
                     enterFullscreen();
                 }
@@ -256,19 +333,11 @@
             }
         });
 
-        document.addEventListener('visibilitychange', () => {
-            if (isPlaying) {
-                if (audioCtx && audioCtx.state === 'suspended') {
-                    audioCtx.resume();
-                }
-                if (sound.paused) {
-                    sound.play().catch(() => {});
-                }
-            }
-        });
+        document.addEventListener('visibilitychange', forcePlay);
+        window.addEventListener('blur', forcePlay);
+        document.addEventListener('contextmenu', e => e.preventDefault());
 
         letter.addEventListener('click', startChaos);
     </script>
-
 </body>
 </html>
